@@ -24,3 +24,22 @@ models/*.joblib
 # OS files
 .DS_Store
 Thumbs.db
+
+# Trained model artifacts
+models/*.joblib
+
+# Test coverage and pytest
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Processed datasets
+data/processed/
+
+# Test coverage and pytest
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Processed datasets
+data/processed/

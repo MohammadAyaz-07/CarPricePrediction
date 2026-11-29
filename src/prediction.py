@@ -1,4 +1,3 @@
-
 import joblib
 import pandas as pd
 import numpy as np
@@ -12,9 +11,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-MODEL_PATH = (
-    BASE_DIR / "models" / "gradient_boosting_pipeline.joblib"
-)
+MODEL_PATH = BASE_DIR / "models" / "gradient_boosting_pipeline.joblib"
 
 
 # ==========================================
@@ -33,9 +30,8 @@ FEATURE_COLUMNS = [
     "fuel",
     "seller_type",
     "transmission",
-    "owner"
+    "owner",
 ]
-
 
 NUMERICAL_FEATURES = [
     "year",
@@ -44,17 +40,34 @@ NUMERICAL_FEATURES = [
     "engine",
     "max_power",
     "torque",
-    "seats"
+    "seats",
 ]
-
 
 CATEGORICAL_FEATURES = [
     "brand",
     "fuel",
     "seller_type",
     "transmission",
-    "owner"
+    "owner",
 ]
+
+
+# ==========================================
+# INPUT LIMITS
+# ==========================================
+
+# Broad application guardrails for the vehicle types represented by this
+# training dataset. Values outside these limits are rejected rather than
+# silently extrapolated by the model.
+NUMERIC_RANGES = {
+    "year": (1983, 2020),
+    "km_driven": (0, 1_000_000),
+    "mileage": (1, 60),
+    "engine": (500, 8000),
+    "max_power": (10, 1500),
+    "torque": (20, 2000),
+    "seats": (2, 10),
+}
 
 
 # ==========================================
@@ -63,7 +76,7 @@ CATEGORICAL_FEATURES = [
 
 BRAND_MAPPING = {
     "Land": "Land Rover",
-    "Ashok": "Ashok Leyland"
+    "Ashok": "Ashok Leyland",
 }
 
 
@@ -89,12 +102,11 @@ categorical_encoder = (
     .named_steps["encoder"]
 )
 
-
 VALID_CATEGORIES = {
     feature: set(categories)
     for feature, categories in zip(
         CATEGORICAL_FEATURES,
-        categorical_encoder.categories_
+        categorical_encoder.categories_,
     )
 }
 
@@ -104,8 +116,17 @@ VALID_CATEGORIES = {
 # ==========================================
 
 def validate_vehicle_data(vehicle_data):
+    """Validate and normalize the 12 model input features."""
 
-    # Check required features
+    if not isinstance(vehicle_data, dict):
+        raise TypeError(
+            "Vehicle data must be provided as a dictionary."
+        )
+
+    # Work on a copy so validation does not mutate the caller's dictionary.
+    vehicle_data = vehicle_data.copy()
+
+    # Check required features before accessing any individual field.
     missing_features = [
         feature
         for feature in FEATURE_COLUMNS
@@ -117,9 +138,8 @@ def validate_vehicle_data(vehicle_data):
             f"Missing vehicle features: {missing_features}"
         )
 
-    # Validate categorical features
+    # Validate categorical features.
     for feature in CATEGORICAL_FEATURES:
-
         value = vehicle_data[feature]
 
         if not isinstance(value, str) or not value.strip():
@@ -132,72 +152,82 @@ def validate_vehicle_data(vehicle_data):
         if value not in VALID_CATEGORIES[feature]:
             raise ValueError(
                 f"Invalid {feature}: '{value}'. "
-                f"Valid options: "
-                f"{sorted(VALID_CATEGORIES[feature])}"
+                f"Valid options: {sorted(VALID_CATEGORIES[feature])}"
             )
 
         vehicle_data[feature] = value
 
-    # Validate numerical features
+    # Convert and validate numerical features.
     numeric_values = {}
 
     for feature in NUMERICAL_FEATURES:
-
         value = vehicle_data[feature]
 
+        # bool is a subclass of int in Python, so reject it explicitly.
         if isinstance(value, (bool, np.bool_)):
             raise ValueError(
                 f"{feature} must be a valid number."
             )
 
         try:
-            value = float(value)
-
-        except (TypeError, ValueError):
+            numeric_value = float(value)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(
                 f"{feature} must be a valid number."
-            )
+            ) from None
 
-        if not np.isfinite(value):
+        if not np.isfinite(numeric_value):
             raise ValueError(
                 f"{feature} must be finite."
             )
 
-        if value < 0:
+        if numeric_value < 0:
             raise ValueError(
                 f"{feature} cannot be negative."
             )
 
-        numeric_values[feature] = value
+        # Whole-number and positive-value checks must happen BEFORE the
+        # configured range check so callers receive the most useful error.
+        if feature == "year":
+            if not numeric_value.is_integer():
+                raise ValueError(
+                    "Year must be a whole number."
+                )
 
-    # Validate vehicle year
-    if not numeric_values["year"].is_integer():
-        raise ValueError(
-            "Year must be a whole number."
-        )
+            if numeric_value <= 0:
+                raise ValueError(
+                    "Vehicle year must be greater than zero."
+                )
 
-    if numeric_values["year"] == 0:
-        raise ValueError(
-            "Vehicle year must be greater than zero."
-        )
+            # Preserve the specific future-year validation message.
+            if numeric_value > pd.Timestamp.now().year:
+                raise ValueError(
+                    "Vehicle year cannot be in the future."
+                )
 
-    if numeric_values["year"] > pd.Timestamp.now().year:
-        raise ValueError(
-            "Vehicle year cannot be in the future."
-        )
+        if feature == "seats":
+            if not numeric_value.is_integer():
+                raise ValueError(
+                    "Seats must be a whole number."
+                )
 
-    # Validate seating capacity
-    if not numeric_values["seats"].is_integer():
-        raise ValueError(
-            "Seats must be a whole number."
-        )
+            if numeric_value <= 0:
+                raise ValueError(
+                    "Seats must be greater than zero."
+                )
 
-    if numeric_values["seats"] == 0:
-        raise ValueError(
-            "Seats must be greater than zero."
-        )
+        min_allowed, max_allowed = NUMERIC_RANGES[feature]
 
-    # Store validated numerical values
+        if not min_allowed <= numeric_value <= max_allowed:
+            raise ValueError(
+                f"{feature} must be between "
+                f"{min_allowed} and {max_allowed}."
+            )
+
+        numeric_values[feature] = numeric_value
+
+    # Store normalized numeric values as floats. The model pipeline accepts
+    # these numeric values and performs its own preprocessing.
     vehicle_data.update(numeric_values)
 
     return vehicle_data
@@ -208,17 +238,17 @@ def validate_vehicle_data(vehicle_data):
 # ==========================================
 
 def predict_car_price(vehicle_data):
+    """Return a validated used-car price estimate from the trained pipeline."""
 
-    # Check input type
     if not isinstance(vehicle_data, dict):
         raise TypeError(
             "Vehicle data must be provided as a dictionary."
         )
 
-    # Copy input data
+    # Work on a copy so prediction never mutates the caller's dictionary.
     vehicle_data = vehicle_data.copy()
 
-    # Check required features before brand access
+    # Check required features before brand normalization.
     missing_features = [
         feature
         for feature in FEATURE_COLUMNS
@@ -230,22 +260,28 @@ def predict_car_price(vehicle_data):
             f"Missing vehicle features: {missing_features}"
         )
 
-    # Normalize brand
-    vehicle_data["brand"] = BRAND_MAPPING.get(
-        vehicle_data["brand"],
-        vehicle_data["brand"]
-    )
+    # Normalize abbreviated brand names exactly as during training.
+    brand = vehicle_data["brand"]
 
-    # Validate vehicle information
+    if isinstance(brand, str):
+        normalized_brand = brand.strip()
+        vehicle_data["brand"] = BRAND_MAPPING.get(
+            normalized_brand,
+            normalized_brand,
+        )
+
     vehicle_data = validate_vehicle_data(vehicle_data)
 
-    # Prepare input DataFrame
     input_df = pd.DataFrame(
         [vehicle_data],
-        columns=FEATURE_COLUMNS
+        columns=FEATURE_COLUMNS,
     )
 
-    # Generate prediction
     prediction = model.predict(input_df)[0]
+
+    if not np.isfinite(prediction):
+        raise ValueError(
+            "The model returned a non-finite price."
+        )
 
     return round(float(prediction), 2)
