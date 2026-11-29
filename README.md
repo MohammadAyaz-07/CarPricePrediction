@@ -115,6 +115,15 @@ preprocessing pipeline.
 information with the dataset. Add that attribution here if required by
 the dataset provider.
 
+**Dataset attribution**
+
+The dataset used in this project was obtained from Nehal Birla's *Vehicle Dataset from CarDekho* on Kaggle.
+
+Source: https://www.kaggle.com/datasets/nehalbirla/vehicle-dataset-from-cardekho
+
+The Kaggle listing identifies the database licence as Open Database and the contents licence as Database Contents. The original source is credited here. Redistribution and derivative database use remain subject to the applicable licence terms.
+
+
 ## Model development and evaluation
 
 Several regression approaches were evaluated, including a baseline,

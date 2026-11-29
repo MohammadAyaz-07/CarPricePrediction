@@ -1,9 +1,10 @@
+
 # Virtual environment
 .venv/
 
 # Python cache
 __pycache__/
-*.pyc
+*.py[cod]
 
 # Jupyter
 .ipynb_checkpoints/
@@ -11,12 +12,17 @@ __pycache__/
 # Environment variables
 .env
 
-# Raw datasets
+# Raw datasets (never upload)
 data/raw/
 
-# Trained model files
+# Processed datasets (exclude by default)
+data/processed/
+!data/processed/used_cars_cleaned.csv
+
+# Trained model artifacts (exclude by default)
 models/*.pkl
 models/*.joblib
+!models/gradient_boosting_pipeline.joblib
 
 # IDE files
 .vscode/
@@ -25,21 +31,7 @@ models/*.joblib
 .DS_Store
 Thumbs.db
 
-# Trained model artifacts
-models/*.joblib
-
 # Test coverage and pytest
 .coverage
 htmlcov/
 .pytest_cache/
-
-# Processed datasets
-data/processed/
-
-# Test coverage and pytest
-.coverage
-htmlcov/
-.pytest_cache/
-
-# Processed datasets
-data/processed/
